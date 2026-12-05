@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Estoque da Loja</title>
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js" data-zxing></script>
+<!-- build:css --><link rel="stylesheet" href="css/app.css"><!-- /build -->
+</head>
+<body>
+<header><h1 id="ht"></h1><div style="display:flex;gap:8px"><button id="thm" class="btn" onclick="setTheme(curTheme()==='dark'?'light':'dark')" aria-label="Alternar tema claro e escuro"></button><button id="bell" class="btn" style="display:none" onclick="go('avs')" aria-label="Avisos"><span id="bi"></span><span id="bn"></span></button></div></header>
+<nav id="sub"></nav>
+<main id="app"></main>
+<nav id="nav"></nav>
+<div id="cam" hidden><div id="camv"><video id="vid" playsinline muted></video><div id="frm"></div></div>
+<p id="camh">Aponte para o código de barras</p>
+<input id="zm" type="range" hidden>
+<div class="row"><button id="tq" class="btn" hidden onclick="camTorch()">Lanterna</button><button class="btn" onclick="$('ph').click()">Foto</button><button class="btn" onclick="closeCam()">Fechar</button></div>
+<input id="ph" type="file" accept="image/*" capture="environment" hidden onchange="camPhoto(this)"></div>
+<div id="full" hidden>Armazenamento cheio: as últimas alterações NÃO foram salvas.<br><small>Faça o backup agora e arquive vendas antigas para liberar espaço.</small><br><button class="btn" style="margin-top:8px" onclick="go('bk')">Fazer backup agora</button></div>
+<div id="ban"></div>
+<div id="toast"></div>
+<!-- build:js --><script src="planos-cfg.js"></script><script src="js/10-plano.js"></script><script src="js/20-app.js"></script><!-- /build -->
+</body>
+</html>
