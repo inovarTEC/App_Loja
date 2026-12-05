@@ -1,12 +1,13 @@
 // Toda a lógica das rotas /api/*. Cada função recebe (req, deps) para poder ser testada sem internet nem banco.
 import { gzipSync, gunzipSync } from 'node:zlib';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { json, readJson, clientIp, bearer } from './http.js';
 import { hashPassword, verifyPassword, signToken, verifyToken } from './security.js';
 import { cfg, DAY, planKey, parsePlanKey, precoDe, computeStatus, cloudAllowed, planLimits, maxDevices,
   canRestore, publicPlan, checkLimits } from './plans.js';
 import { verifySignature } from './mp.js';
 import { normalizeCode, checkCoupon, applyDiscount } from './pricing.js';
+import { sendEmail, emailLayout, htmlPage, escHtml } from './email.js';
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 const fail = (status, error, extra) => json(status, { error, ...extra });
@@ -65,6 +66,7 @@ export const register = wrap(async (req, d) => {
   const acc = await repo.createAccount({ email, hash: await hashPassword(password), store, trialEnd: t + cfg.testeDias * DAY, referredBy });
   await repo.addAttempt('register', email, ip, !!acc);
   if (!acc) return fail(409, 'Este e-mail já está cadastrado. Use "Entrar".');
+  await sendConfirm(d, acc, t);                          // não bloqueia: falha no e-mail não impede o cadastro
   const token = signToken({ sub: acc.id }, env.JWT_SECRET, undefined, t);
   return json(201, { token, email: acc.email, store_name: acc.store_name, plan: publicPlan(await planOf(repo, acc, t), t) });
 });
@@ -111,6 +113,99 @@ export const me = wrap(async (req, d) => {
     referral: { code, ...stats, rules: { bonus_dias: regras.bonus_dias, desconto_percent: regras.desconto_indicado_percent, espera_dias: regras.espera_dias } },
     backup: meta ? { version: meta.version, bytes: meta.bytes, updated_at: +new Date(meta.updated_at) } : null,
   });
+});
+
+// ------------------------------------------------------------- e-mail: confirmação e senha
+const HOUR = 3_600_000;
+const sha = (s) => createHash('sha256').update(String(s)).digest('hex');   // no banco fica só o hash do código
+const TOKEN = /^[0-9a-f-]{36}$/i;
+const mail = (d, msg) => (d.sendEmail || sendEmail)(msg, d.env);
+
+async function sendConfirm(d, acc, t) {
+  try {
+    const site = siteUrl(d.env);
+    if (!site) return;
+    const code = randomUUID();
+    await d.repo.createEmailToken(acc.id, 'confirm', sha(code), t + 24 * HOUR);
+    const link = `${site}/api/confirm-email?token=${code}`;
+    await mail(d, { to: acc.email, subject: `Confirme seu e-mail - ${cfg.nome}`,
+      html: emailLayout('Confirme seu e-mail', `Sua conta no ${cfg.nome} foi criada. Toque no botão para confirmar seu e-mail (vale por 24 horas).`, link, 'Confirmar e-mail') });
+  } catch (e) { console.error('confirmação de e-mail não enviada:', e && e.message); }
+}
+
+// Busca um código válido (existe, não usado, não vencido).
+async function tokenValido(d, raw, kind) {
+  const code = String(raw || '').trim();
+  if (!TOKEN.test(code)) return null;
+  const row = await d.repo.findEmailToken(sha(code), kind);
+  if (!row || row.used || +new Date(row.expires_at) < d.now()) return null;
+  return row;
+}
+
+export const confirmEmail = wrap(async (req, d) => {
+  if (req.method !== 'GET') return fail(405, 'Método não permitido.');
+  const row = await tokenValido(d, new URL(req.url).searchParams.get('token'), 'confirm');
+  if (!row || !(await d.repo.useEmailToken(row.id))) {
+    return htmlPage(400, 'Link inválido ou vencido', '<p>Este link de confirmação não vale mais. Entre no app e peça um novo, se precisar.</p>');
+  }
+  await d.repo.confirmEmail(row.account_id);
+  await d.repo.clearEmailTokens(row.account_id, 'confirm');
+  return htmlPage(200, 'E-mail confirmado!', '<p>Tudo certo. Volte ao app.</p>');
+});
+
+export const forgotPassword = wrap(async (req, d) => {
+  if (req.method !== 'POST') return fail(405, 'Método não permitido.');
+  const { repo, now } = d;
+  const b = await readJson(req);
+  const email = String(b.email || '').trim().toLowerCase();
+  const ip = clientIp(req);
+  if ((await repo.countAttempts('forgot', { ip, minutes: 60 })) >= 10) return fail(429, 'Muitos pedidos deste local. Tente mais tarde.');
+  const acc = EMAIL.test(email) ? await repo.findAccountByEmail(email) : null;
+  await repo.addAttempt('forgot', email, ip, !!acc);
+  const site = siteUrl(d.env);
+  if (acc && !acc.suspended && site) {
+    try {
+      await repo.clearEmailTokens(acc.id, 'reset');      // só o link mais recente vale
+      const code = randomUUID();
+      await repo.createEmailToken(acc.id, 'reset', sha(code), now() + HOUR);
+      const link = `${site}/api/reset-password?token=${code}`;
+      await mail(d, { to: acc.email, subject: `Redefinir senha - ${cfg.nome}`,
+        html: emailLayout('Redefinir senha', 'Recebemos um pedido para trocar a senha da sua conta. O link vale por 1 hora.', link, 'Criar nova senha') });
+    } catch (e) { console.error('e-mail de senha não enviado:', e && e.message); }
+  }
+  return json(200, { ok: true });                         // mesma resposta exista ou não a conta
+});
+
+// GET mostra o formulário (HTML sem JavaScript); POST aceita JSON (app) ou formulário (página).
+export const resetPassword = wrap(async (req, d) => {
+  const form = (token, msg) => `${msg ? `<p style="color:#b42318">${escHtml(msg)}</p>` : ''}<form method="post" action="/api/reset-password">
+<input type="hidden" name="token" value="${escHtml(token)}"><label>Nova senha (8 a 128 caracteres)<br>
+<input name="password" type="password" minlength="8" maxlength="128" required autocomplete="new-password" style="width:100%;padding:10px;margin:6px 0 12px"></label>
+<button style="background:#0f766e;color:#fff;border:0;padding:12px 20px;border-radius:8px">Salvar nova senha</button></form>`;
+  const invalido = '<p>Este link não vale mais. Peça um novo em "Esqueci minha senha" no app.</p>';
+  if (req.method === 'GET') {
+    const token = new URL(req.url).searchParams.get('token') || '';
+    if (!(await tokenValido(d, token, 'reset'))) return htmlPage(400, 'Link inválido ou vencido', invalido);
+    return htmlPage(200, 'Criar nova senha', form(token));
+  }
+  if (req.method !== 'POST') return fail(405, 'Método não permitido.');
+  const isForm = (req.headers.get('content-type') || '').includes('application/x-www-form-urlencoded');
+  let b;
+  if (isForm) {
+    const text = await req.text();
+    if (text.length > 2000) return fail(413, 'Pedido grande demais.');
+    b = Object.fromEntries(new URLSearchParams(text));
+  } else b = await readJson(req);
+  const token = String(b.token || ''), password = String(b.password || '');
+  const row = await tokenValido(d, token, 'reset');
+  if (!row) return isForm ? htmlPage(400, 'Link inválido ou vencido', invalido) : fail(400, 'Link inválido ou vencido.');
+  if (password.length < 8 || password.length > 128) {
+    return isForm ? htmlPage(400, 'Criar nova senha', form(token, 'A senha precisa ter de 8 a 128 caracteres.')) : fail(400, 'A senha precisa ter de 8 a 128 caracteres.');
+  }
+  if (!(await d.repo.useEmailToken(row.id))) return isForm ? htmlPage(400, 'Link inválido ou vencido', invalido) : fail(400, 'Link inválido ou vencido.');
+  await d.repo.updatePassword(row.account_id, await hashPassword(password));
+  await d.repo.clearEmailTokens(row.account_id, 'reset');
+  return isForm ? htmlPage(200, 'Senha alterada!', '<p>Volte ao app e entre com a nova senha.</p>') : json(200, { ok: true });
 });
 
 // ------------------------------------------------------------- pagamento

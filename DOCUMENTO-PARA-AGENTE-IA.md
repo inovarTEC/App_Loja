@@ -172,6 +172,9 @@ Autenticação: header `Authorization: Bearer <token>` (JWT HS256, 30 dias, `sub
 | `/api/checkout` | POST | auth, `{tier, period, coupon?}` | `{init_point, amount}` | 400, 409 (já existe pedido com desconto de primeira compra nos últimos 30 min), 422, 500 (MP não configurado), 502 |
 | `/api/mp-webhook` | POST | query `data.id`, `type=payment`; headers `x-signature`, `x-request-id` | 200 (`ok`/`ignorado`) | 401 assinatura inválida; 500 se faltar segredo. Só aceita `external_reference` no formato `order:<id>`; o formato antigo `conta\|plano` é ignorado |
 | `/api/sync-push` | POST | auth, `{device_id, base_version, enc:'gzip'\|'raw', data(base64), force?}` | `{version, bytes}` | 400, 403 (sem nuvem/aparelhos), 409 (versão antiga, traz `server_version`), 413, 422 (passa dos limites, traz `violations`) |
+| `/api/confirm-email` | GET | query `token` | HTML "E-mail confirmado!" | 400, 410 |
+| `/api/forgot-password` | POST | `{email}` | 200 `{ok:true}` (sempre) | 429 |
+| `/api/reset-password` | POST | `{token, password}` | 200 | 400, 410 |
 | `/api/sync-pull` | GET | auth, query `device_id` (obrigatório em plano com nuvem), `raw=1` opcional | `{version, enc, data}` | 400 (sem `device_id`), 403, 404 |
 
 `plan` na resposta: `{status, tier?, period?, end?, days_left?}` com `end` em milissegundos.
@@ -180,7 +183,7 @@ Erros 403 podem trazer `code`: `suspended` (conta suspensa pelo dono; vale para 
 
 ## 9. Banco de dados
 
-Migrações em `netlify/database/migrations/`: `20261204000000_init.sql`, `20261205000000_cupons_indicacao.sql`, `20261206000000_snapshot_plano.sql` (guarda o plano anterior no pagamento, para o reembolso devolver o nível e a data certos) e `20261207000000_seguranca.sql` (`accounts.suspended`, `orders.first_discount`).
+Migrações em `netlify/database/migrations/`: `20261204000000_init.sql`, `20261205000000_cupons_indicacao.sql`, `20261206000000_snapshot_plano.sql` (guarda o plano anterior no pagamento, para o reembolso devolver o nível e a data certos) e `20261207000000_seguranca.sql` (`accounts.suspended`, `orders.first_discount`) e `20261208000000_email_tokens.sql` (tabela `email_tokens`, coluna `accounts.email_confirmed`).
 
 | Tabela | Conteúdo |
 |---|---|
@@ -207,7 +210,8 @@ Acesso: `getDatabase().pool` (pg). Use `pool.query(text, params)` e, para transa
 7. **Não apagar dados do cliente** ao vencer o plano; apenas bloquear novos cadastros.
 8. **Um desconto por compra**, cupom só consome `uses` quando o pagamento é aprovado, recompensa só com pagamento aprovado e é revertida em reembolso ou estorno.
 9. **Sem robôs agendados** sem necessidade: o vencimento é calculado pela data e as recompensas são liberadas quando o dono abre o app (decisão de custo).
-10. **Mensagens ao usuário em português do Brasil.** Textos longos de interface passam por `esc()` ao entrar em `innerHTML`.
+10. **Tokens de e-mail armazenados como hash SHA-256** no banco; nunca o token bruto. E-mail de confirmação não bloqueia o acesso (fase gradual).
+11. **Mensagens ao usuário em português do Brasil.** Textos longos de interface passam por `esc()` ao entrar em `innerHTML`.
 
 ## 11. Build, execução e testes
 
@@ -216,7 +220,7 @@ Acesso: `getDatabase().pool` (pg). Use `pool.query(text, params)` e, para transa
 - Service worker: rede primeiro para navegação (com cópia no cache), cache primeiro para arquivos, **nunca** cacheia `/api/*` nem `/.netlify/*`. O nome do cache muda com o hash do build.
 - `npm test` roda `node --test`: segurança (senha, JWT), assinatura do webhook, regras de plano e de preço, rotas com banco falso e SQL de pagamento e indicação com banco simulado. **Os testes não validam sintaxe SQL contra um Postgres real.**
 - `npm run dev` faz o build e roda `netlify dev` (exige Netlify CLI atualizada).
-- Variáveis de ambiente: `JWT_SECRET` (mínimo 32 caracteres), `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`; `URL` (definida pela Netlify) ou `SITE_URL` para o endereço do site.
+- Variáveis de ambiente: `JWT_SECRET` (mínimo 32 caracteres), `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`, `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` (remetente verificado no Brevo), `BREVO_SENDER_NAME` (opcional); `URL`/`SITE_URL` automáticas na Netlify.
 
 ## 12. Estratégia de custo (créditos da Netlify)
 
@@ -249,7 +253,8 @@ Decisões deliberadas; não as desfaça sem medir:
 
 - Não testado com Netlify Database, Mercado Pago e build da Netlify reais.
 - Limite do plano grátis burlável no aparelho.
-- Sem confirmação de e-mail, sem recuperação de senha, sem verificação em duas etapas.
+- Confirmação de e-mail implementada (Brevo); acesso não é bloqueado para quem não confirmou (fase gradual). Recuperação de senha via link por e-mail.
+- Sem verificação em duas etapas.
 - Teste grátis por conta (várias contas possíveis).
 - Backup é o banco inteiro (um registro por loja); com mais de um aparelho há conflito por versão e a resolução é manual (restaurar ou substituir).
 - Dados limitados a cerca de 5 MB por causa do `localStorage`.

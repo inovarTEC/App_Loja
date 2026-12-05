@@ -37,6 +37,7 @@ O celular só recebe o conteúdo de `public/` (gerado no build). O que vale dinh
 - **Aba Gestão > Plano:** conta, uso dos limites, assinatura e nuvem.
 - **Vencimento:** faixa de aviso nos últimos 15 dias e aviso em Relatórios > Avisos. Depois de vencer há 3 dias de tolerância. Sem pagamento, o app volta ao grátis com a mensagem "Não identificamos o pagamento do seu plano". Nada é apagado: dados acima do limite continuam no aparelho.
 - **App instalável e offline** (manifesto + service worker).
+- **E-mail transacional (Brevo):** confirmação de cadastro e recuperação de senha por link. Sem o Brevo configurado o app funciona normalmente, mas sem e-mails.
 - **Segurança da conta:** limite de aparelhos por plano (o servidor recusa o aparelho a mais), suspensão de conta pelo dono (`accounts.suspended`), bloqueio de login por tentativas, desconto de primeira compra que não pode ser usado em dois pagamentos ao mesmo tempo e conferência do plano a cada 4 horas quando há internet.
 - **Cupons de desconto** (tabela `coupons`) e **indicação** (cada conta tem um link; veja a seção "Cupons e indicação").
 
@@ -52,7 +53,7 @@ O celular só recebe o conteúdo de `public/` (gerado no build). O que vale dinh
 
 1. Assine o plano **Pro** (repositório privado conectado exige o Pro).
 2. **Add new project > Import an existing project** e escolha o repositório. A Netlify lê o `netlify.toml` sozinha (comando `npm run build`, pasta `public`).
-3. No primeiro deploy a Netlify cria o banco de dados do projeto e aplica as tabelas de `netlify/database/migrations/` (são quatro arquivos; o último é `20261207000000_seguranca.sql`). Se o deploy falhar por causa do banco, abra o log do deploy e confira se o Netlify Database está disponível para a sua conta.
+3. No primeiro deploy a Netlify cria o banco de dados do projeto e aplica as tabelas de `netlify/database/migrations/` (são cinco arquivos; o último é `20261208000000_email_tokens.sql`). Se o deploy falhar por causa do banco, abra o log do deploy e confira se o Netlify Database está disponível para a sua conta.
 4. Em **Project configuration > Environment variables**, crie (todas marcadas como **secretas** e disponíveis para as Functions):
 
 | Nome | Valor |
@@ -60,6 +61,8 @@ O celular só recebe o conteúdo de `public/` (gerado no build). O que vale dinh
 | `JWT_SECRET` | texto longo e aleatório. Gere com `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
 | `MP_ACCESS_TOKEN` | Access Token do Mercado Pago (veja a seção 3) |
 | `MP_WEBHOOK_SECRET` | chave secreta do webhook (veja a seção 3) |
+| `BREVO_API_KEY` | chave de API do Brevo (painel.brevo.com > SMTP & API > API Keys) |
+| `BREVO_SENDER_EMAIL` | e-mail remetente verificado no Brevo (Senders & Domains > Add a sender) |
 
 A Netlify já informa o endereço do site na variável `URL`. Só crie `SITE_URL` se for usar um domínio próprio.
 
@@ -204,6 +207,7 @@ O custo principal é o banco ficar ligado. O app envia dados só ao "Fechar o di
 - **"Pagamento ainda não configurado"**: faltam `MP_ACCESS_TOKEN` ou o endereço do site, ou faltou novo deploy depois de criar as variáveis.
 - **Pagamento aprovado e plano não liberou**: veja os logs da função `mp-webhook`. 401 = chave `MP_WEBHOOK_SECRET` errada. "valor diferente do plano" = o preço em `config/planos.js` mudou depois da cobrança.
 - **Leitor de código de barras sem funcionar offline**: rode `npm install` (a biblioteca é copiada para o seu site no build). Sem ela, usa o CDN.
+- **E-mails não chegam**: confira `BREVO_API_KEY` e `BREVO_SENDER_EMAIL` na Netlify. O remetente precisa estar verificado no Brevo em Senders & Domains > Add a sender.
 - **"Conta suspensa"**: a coluna `suspended` da conta está `true` na tabela `accounts`.
 - **"Seu plano permite N aparelho(s)"**: a conta já tem o máximo de aparelhos usados nos últimos 90 dias. Para liberar um aparelho, apague a linha dele na tabela `devices`.
 - **Aviso de que o `esbuild` não está instalado no build**: rode `npm install` e confira que o `package.json` está no repositório.

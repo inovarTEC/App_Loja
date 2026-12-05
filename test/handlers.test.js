@@ -6,7 +6,8 @@ import { cfg, DAY } from '../netlify/lib/plans.js';
 import { req, bearer, sign, gzB64, dbMin, fakeRepo, SECRET, WH, T0 } from './helpers.js';
 
 const env = { JWT_SECRET: SECRET, MP_ACCESS_TOKEN: 'TEST-token', MP_WEBHOOK_SECRET: WH, URL: 'https://loja.test' };
-const mkdeps = (repo, mp = {}) => ({ repo, mp, env, now: () => T0 });
+const sent = [];
+const mkdeps = (repo, mp = {}) => ({ repo, mp, env, now: () => T0, sendEmail: async (m) => { sent.push(m); return true; } });
 const body = async (r) => r.json();
 async function novaConta(repo, email = 'a@b.com') {
   const r = await H.register(req('POST', '/api/register', { body: { email, password: 'SenhaForte123', store_name: 'Loja X' } }), mkdeps(repo));
@@ -313,4 +314,26 @@ test('desconto de primeira compra: não abre dois pagamentos com desconto ao mes
   assert.equal((await co('NATAL10')).status, 200);
   assert.equal((await co('NATAL10')).status, 409);
   assert.equal((await co('')).status, 200, 'sem desconto pode pagar normalmente');
+});
+
+test('esqueci a senha: responde 200 mesmo com e-mail inexistente', async () => {
+  const repo = fakeRepo();
+  const r = await H.forgotPassword(req('POST', '/api/forgot-password', { body: { email: 'ninguem@x.com' } }), mkdeps(repo));
+  assert.equal(r.status, 200);
+  assert.deepEqual(await body(r), { ok: true });
+  assert.equal(repo.st.emailTokens.length, 0);
+});
+
+test('redefinir senha: código inválido retorna 400', async () => {
+  const repo = fakeRepo(); await novaConta(repo);
+  const r = await H.resetPassword(req('POST', '/api/reset-password', { body: { token: '00000000-0000-0000-0000-000000000000', password: 'NovaSenha123' } }), mkdeps(repo));
+  assert.equal(r.status, 400);
+});
+
+test('confirmar e-mail: link válido do cadastro retorna 200 e confirma a conta', async () => {
+  const repo = fakeRepo(); sent.length = 0; await novaConta(repo);
+  const link = /href="([^"]+)"/.exec(sent.at(-1).html)[1];
+  const r = await H.confirmEmail(req('GET', new URL(link).pathname + new URL(link).search), mkdeps(repo));
+  assert.equal(r.status, 200);
+  assert.equal(repo.st.accounts[0].email_confirmed, true);
 });

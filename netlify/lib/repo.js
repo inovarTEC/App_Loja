@@ -37,6 +37,27 @@ export function makeRepo(getPool) {
     async findAccountById(id) {
       return one('SELECT id, email, store_name, trial_end, referred_by, suspended FROM accounts WHERE id = $1', [id]);
     },
+    // ---- e-mail: confirmação e redefinição de senha ----
+    async createEmailToken(accountId, kind, token, expiresAt) {
+      await q('INSERT INTO email_tokens (account_id, kind, token, expires_at) VALUES ($1, $2, $3, $4)',
+        [accountId, kind, token, new Date(expiresAt)]);
+    },
+    async findEmailToken(token, kind) {
+      return one('SELECT id, account_id, used, expires_at FROM email_tokens WHERE token = $1 AND kind = $2', [token, kind]);
+    },
+    async useEmailToken(id) {      // atômico: só um pedido consegue usar o mesmo código
+      return !!(await one('UPDATE email_tokens SET used = true WHERE id = $1 AND used = false RETURNING id', [id]));
+    },
+    async clearEmailTokens(accountId, kind) {
+      await q('UPDATE email_tokens SET used = true WHERE account_id = $1 AND kind = $2 AND used = false', [accountId, kind]);
+      if (Math.random() < 0.05) await q("DELETE FROM email_tokens WHERE expires_at < now() - interval '7 days'");
+    },
+    async confirmEmail(accountId) {
+      await q('UPDATE accounts SET email_confirmed = true WHERE id = $1', [accountId]);
+    },
+    async updatePassword(accountId, hash) {
+      await q('UPDATE accounts SET pass_hash = $2 WHERE id = $1', [accountId, hash]);
+    },
     async findAccountByRefCode(code) {
       return one('SELECT id, email FROM accounts WHERE ref_code = $1', [code]);
     },

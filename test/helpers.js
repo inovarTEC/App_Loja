@@ -22,7 +22,7 @@ export const dbMin = (over = {}) => ({ p: {}, m: [], k: [], f: [], e: [], s: { m
 
 // Banco falso em memória, com a mesma interface do repo real (só o necessário para os testes).
 export function fakeRepo() {
-  const st = { accounts: [], ent: {}, attempts: [], payments: {}, backup: {}, devices: {}, coupons: {}, orders: [], paid: new Set(), settings: {} };
+  const st = { accounts: [], ent: {}, attempts: [], payments: {}, backup: {}, devices: {}, coupons: {}, orders: [], paid: new Set(), settings: {}, emailTokens: [] };
   const r = {
     st,
     async findAccountByEmail(e) { return st.accounts.find((a) => a.email === e) || null; },
@@ -33,6 +33,12 @@ export function fakeRepo() {
       const a = { id: 'acc-' + (st.accounts.length + 1), email, pass_hash: hash, store_name: store, trial_end: new Date(trialEnd), referred_by: referredBy };
       st.accounts.push(a); return a;
     },
+    async createEmailToken(accountId, kind, token, expiresAt) { st.emailTokens.push({ id: 'tok-' + (st.emailTokens.length + 1), account_id: accountId, kind, token, used: false, expires_at: new Date(expiresAt) }); },
+    async findEmailToken(token, kind) { return st.emailTokens.find((t) => t.token === token && t.kind === kind) || null; },
+    async useEmailToken(id) { const t = st.emailTokens.find((x) => x.id === id && !x.used); if (t) t.used = true; return !!t; },
+    async clearEmailTokens(accountId, kind) { for (const t of st.emailTokens) if (t.account_id === accountId && t.kind === kind) t.used = true; },
+    async confirmEmail(id) { const a = st.accounts.find((x) => x.id === id); if (a) a.email_confirmed = true; },
+    async updatePassword(id, hash) { const a = st.accounts.find((x) => x.id === id); if (a) a.pass_hash = hash; },
     async getEntitlement(id) { return st.ent[id] || null; },
     async lastGrantedAt(id) { return (st.payments[id] || 0); },
     async hasPaid(id) { return st.paid.has(id); },

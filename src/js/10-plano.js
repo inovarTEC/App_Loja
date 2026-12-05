@@ -6,7 +6,7 @@
    =================================================================== */
 const PLK = 'estoque_plano_v1', PLD = 'estoque_dirty', PLR = 'estoque_ref';
 const PLROT = { p: 'produtos', k: 'clientes', f: 'funcionários', e: 'despesas', b: 'tipos de cartão', cred: 'clientes no crediário' };
-const PL = { token: '', email: '', loja: '', plan: null, dev: '', last: { at: 0, ver: 0 }, dismiss: '',
+const PL = { token: '', email: '', loja: '', plan: null, dev: '', last: { at: 0, ver: 0 }, dismiss: '', dismissL: '', lim: [],
   dirty: false, chg: 0, busy: false, conflict: false, gd: '', backup: null, paidAt: 0, refAt: 0,
   coupon: '', quote: null, qBusy: false, qTried: false, ref: null };
 
@@ -23,7 +23,7 @@ function planLoad() {
 function planSave() {
   try {
     localStorage.setItem(PLK, JSON.stringify({ token: PL.token, email: PL.email, loja: PL.loja, plan: PL.plan,
-      dev: PL.dev, last: PL.last, dismiss: PL.dismiss }));
+      dev: PL.dev, last: PL.last, dismiss: PL.dismiss, dismissL: PL.dismissL }));
   } catch (e) {}
 }
 function planTouch() {            // chamado por save(): há dados novos para enviar
@@ -95,10 +95,24 @@ function planAvisoTxt() {
   return null;
 }
 function planAviso() { return !!planAvisoTxt(); }
+/* Aviso de limite: produtos, clientes ou funcionários em 80% ou mais do limite do plano atual. */
+function planCheckLimits() {
+  const E = planEff();
+  PL.lim = ['p', 'k', 'f'].filter(k => { const lim = E.limites[k]; return lim != null && lim > 0 && planCount(k) >= lim * 0.8; });
+  return PL.lim;
+}
+function planLimBanner() {
+  const hoje = new Date().toISOString().slice(0, 10);
+  if (typeof tab !== 'undefined' && tab === 'pl') return '';
+  if (!planCheckLimits().length || PL.dismissL === hoje) return '';
+  const itens = PL.lim.map(k => PLROT[k] + ' ' + planCount(k) + ' de ' + planEff().limites[k]).join(', ');
+  return `<div class="plb"><div><small>Você está chegando ao limite do plano (${esc(itens)}). Veja os planos disponíveis.</small></div><div class="row" style="margin:0;gap:6px"><button class="btn" onclick="go('pl')">Ver planos</button><button class="btn" aria-label="Dispensar aviso de hoje" onclick="planDismissLim()">×</button></div></div>`;
+}
+function planDismissLim() { PL.dismissL = new Date().toISOString().slice(0, 10); planSave(); render(); }
 function planBanner() {
-  const a = planAvisoTxt(), hoje = new Date().toISOString().slice(0, 10);
-  if (!a || PL.dismiss === hoje) return '';
-  return `<div class="plb ${a.bad ? 'bad' : ''}"><div><small>${esc(a.t)}</small></div><div class="row" style="margin:0;gap:6px"><button class="btn" onclick="go('pl')">${planEff().status === 'trial' ? 'Ver planos' : 'Renovar'}</button><button class="btn" aria-label="Dispensar aviso de hoje" onclick="planDismiss()">×</button></div></div>`;
+  const a = planAvisoTxt(), hoje = new Date().toISOString().slice(0, 10), lb = planLimBanner();
+  if (!a || PL.dismiss === hoje) return lb;
+  return lb + `<div class="plb ${a.bad ? 'bad' : ''}"><div><small>${esc(a.t)}</small></div><div class="row" style="margin:0;gap:6px"><button class="btn" onclick="go('pl')">${planEff().status === 'trial' ? 'Ver planos' : 'Renovar'}</button><button class="btn" aria-label="Dispensar aviso de hoje" onclick="planDismiss()">×</button></div></div>`;
 }
 function planDismiss() { PL.dismiss = new Date().toISOString().slice(0, 10); planSave(); render(); }
 function planAvisoCard() {
@@ -176,6 +190,7 @@ async function planRefresh(quiet) {
     PL.plan = j.plan; PL.backup = j.backup || null; PL.ref = j.referral || null; PL.paidAt = j.paid_at || 0; PL.refAt = Date.now(); planSave();
     if (!quiet) toast('Plano atualizado');
   } catch (e) { if (!quiet) toast(e.message); }
+  planCheckLimits();
   render();
 }
 
@@ -297,6 +312,57 @@ function planUsoRows(E) {
     return `<div class="pl-use ${max ? 'max' : ''}"><span>${PLROT[k][0].toUpperCase() + PLROT[k].slice(1)}</span><b>${n}${lim == null ? '' : ' de ' + lim}</b></div>`;
   }).join('');
 }
+function planVerPlanos() { const el = $('pl_planos'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+async function planForgot() {
+  const email = ($('pl_e') && $('pl_e').value.trim()) || '';
+  if (!email) return toast('Digite seu e-mail no campo acima e toque de novo');
+  if (PL.busy) return;
+  PL.busy = true; render();
+  try {
+    await planApi('forgot-password', { anon: true, body: { email: email } });
+    toast('Se este e-mail tiver conta, enviamos um link para criar nova senha.');
+  } catch (e) { toast(e.message); }
+  PL.busy = false; render();
+}
+
+/* Cards de planos + tabela comparativa (só classes existentes e estilos inline). */
+const PLPOP = 500;                        // nível em destaque ("Mais popular")
+function planOfertas(E, C, on, qi, comDesc) {
+  const tiers = Object.keys(C.niveis), pop = C.niveis[PLPOP] ? String(PLPOP) : tiers[Math.floor(tiers.length / 2)];
+  const lim = (v) => (v == null ? 'Sem limite' : String(v));
+  const sim = '<b class="ok">✓</b>', nao = '<span class="mu">—</span>';
+  const gratisTxt = (E.status === 'free' || E.status === 'expired')
+    ? `<p class="mu" style="margin:0 0 10px"><small><b>Você está no plano grátis:</b> até ${C.gratis.limites.p} produtos, ${C.gratis.limites.k} clientes e ${C.gratis.limites.f} funcionário(s), com os dados só neste aparelho e comprovante sem logotipo. Os planos pagos liberam mais cadastros, backup na nuvem, mais aparelhos e o logotipo da sua loja no comprovante.</small></p>` : '';
+  const cards = tiers.map(t => {
+    const N = C.niveis[t], pr = C.precos[t] || {}, dest = t === pop;
+    const botoes = Object.keys(C.periodos).map((p, i) => {
+      const it = qi(t, p), fin = it ? it.final : (pr[p] || 0), lst = it ? it.list : fin;
+      return `<button class="btn ${i || dest ? 'pri' : ''} wide" style="margin:6px 0 0" ${PL.busy ? 'disabled' : ''} onclick="planBuy(${t},'${p}')">${esc(C.periodos[p].rotulo)} ${fin < lst ? '<s>' + money(lst) + '</s> ' : ''}${money(fin)}</button>`;
+    }).join('');
+    return `<div class="item" style="display:flex;flex-direction:column;margin:0;position:relative;${dest ? 'border:2px solid var(--ac);background:var(--card)' : ''}">
+      ${dest ? '<span style="position:absolute;top:-11px;left:50%;transform:translateX(-50%);background:var(--ac);color:var(--on);font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;white-space:nowrap">Mais popular</span>' : ''}
+      <b style="font-size:17px;margin-top:4px">Até ${t} produtos</b>
+      <small class="mu" style="flex:1;margin:4px 0 6px">${lim(N.limites.k)} clientes · ${lim(N.limites.f)} funcionários · ${N.aparelhos} ${N.aparelhos === 1 ? 'aparelho' : 'aparelhos'}${N.nuvem ? ' · nuvem' : ''}${N.logo ? ' · logotipo' : ''}</small>
+      ${botoes}</div>`;
+  }).join('');
+  const th = 'style="padding:6px 4px;text-align:center;border-bottom:1px solid var(--bd)"';
+  const td = 'style="padding:6px 4px;text-align:center;border-bottom:1px solid var(--bd)"';
+  const tdl = 'style="padding:6px 4px;text-align:left;border-bottom:1px solid var(--bd)"';
+  const cols = [{ n: 'Grátis', P: C.gratis }].concat(tiers.map(t => ({ n: t, P: C.niveis[t], dest: t === pop })));
+  const linha = (rot, f) => `<tr><td ${tdl}>${rot}</td>${cols.map(c => `<td ${td}${c.dest ? ' class="ok"' : ''}>${f(c.P)}</td>`).join('')}</tr>`;
+  const tabela = `<div style="overflow-x:auto;margin-top:14px"><table style="width:100%;border-collapse:collapse;font-size:14px">
+    <thead><tr><th ${th.replace('center', 'left')}>Recurso</th>${cols.map(c => `<th ${th}>${c.dest ? '<b class="ok">' + esc(c.n) + '</b>' : esc(c.n)}</th>`).join('')}</tr></thead>
+    <tbody>${linha('Produtos', P => lim(P.limites.p))}${linha('Clientes', P => lim(P.limites.k))}${linha('Funcionários', P => lim(P.limites.f))}${linha('Aparelhos', P => String(P.aparelhos))}${linha('Nuvem', P => (P.nuvem ? sim : nao))}${linha('Logotipo', P => (P.logo ? sim : nao))}</tbody></table></div>`;
+  const cupom = on ? `<label>Cupom de desconto</label><div class="row"><input id="pl_c" value="${esc(PL.coupon)}" placeholder="Ex.: NATAL10" autocapitalize="characters" onkeydown="if(event.key==='Enter')planApplyCoupon()"><button class="btn" ${PL.qBusy ? 'disabled' : ''} onclick="planApplyCoupon()">Aplicar</button></div>
+    ${comDesc ? `<p style="margin:6px 0 0"><small style="color:var(--ok,#10b981)">${comDesc.source === 'coupon' ? 'Cupom ' + esc(PL.coupon) + ' aplicado' : 'Desconto de indicação aplicado'}: preços já com desconto.</small></p>` : ''}`
+    : '<p class="mu" style="margin:0 0 8px"><small>Crie sua conta ou entre (acima) para assinar.</small></p>';
+  return `<section class="card" id="pl_planos"><h2>${E.status === 'active' || E.status === 'grace' ? 'Renovar ou mudar de plano' : 'Planos'}</h2>
+    ${gratisTxt}
+    <p class="mu" style="margin:0 0 8px"><small>Pagamento pelo Mercado Pago (Pix ou cartão). O plano é liberado assim que o pagamento é confirmado. A renovação soma ao tempo que ainda resta.</small></p>
+    ${cupom}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px 10px;margin-top:18px">${cards}</div>
+    ${tabela}</section>`;
+}
 function viewPl() {
   const E = planEff(), C = PLANOS_CFG, on = !!PL.token;
   const head = `<section class="card"><h2>${esc(E.nome)}</h2><p class="mu" style="margin:0 0 10px">${esc(planStatusTxt(E))}</p>${planUsoRows(E)}
@@ -309,22 +375,12 @@ function viewPl() {
       <label>E-mail</label><input id="pl_e" type="email" autocomplete="username" inputmode="email">
       <label>Senha (mínimo 8 caracteres)</label><input id="pl_s" type="password" autocomplete="current-password">
       <label>Nome da loja (só para criar conta)</label><input id="pl_n" autocomplete="organization">
-      <div class="row" style="margin-top:10px"><button class="btn pri" style="flex:1" ${PL.busy ? 'disabled' : ''} onclick="planAuth('login')">Entrar</button><button class="btn" style="flex:1" ${PL.busy ? 'disabled' : ''} onclick="planAuth('register')">Criar conta</button></div></section>`;
+      <div class="row" style="margin-top:10px"><button class="btn pri" style="flex:1" ${PL.busy ? 'disabled' : ''} onclick="planAuth('login')">Entrar</button><button class="btn" style="flex:1" ${PL.busy ? 'disabled' : ''} onclick="planAuth('register')">Criar conta</button></div>
+      <button class="btn wide" style="margin:8px 0 0" ${PL.busy ? 'disabled' : ''} onclick="planForgot()">Esqueci minha senha</button></section>`;
   const qi = (t, p) => ((PL.quote && PL.quote.items) || []).find(x => x.tier == t && x.period === p);
   const comDesc = ((PL.quote && PL.quote.items) || []).find(x => x.percent > 0);
   if (on && !PL.quote && !PL.qBusy && !PL.qTried) setTimeout(() => planQuote(PL.coupon), 0);
-  const compra = on ? `<section class="card"><h2>${E.status === 'active' || E.status === 'grace' ? 'Renovar ou mudar de plano' : 'Assinar'}</h2>
-    <p class="mu" style="margin:0 0 8px"><small>Pagamento pelo Mercado Pago (Pix ou cartão). O plano é liberado assim que o pagamento é confirmado. A renovação soma ao tempo que ainda resta.</small></p>
-    <label>Cupom de desconto</label><div class="row"><input id="pl_c" value="${esc(PL.coupon)}" placeholder="Ex.: NATAL10" autocapitalize="characters" onkeydown="if(event.key==='Enter')planApplyCoupon()"><button class="btn" ${PL.qBusy ? 'disabled' : ''} onclick="planApplyCoupon()">Aplicar</button></div>
-    ${comDesc ? `<p style="margin:6px 0 0"><small style="color:var(--ok,#10b981)">${comDesc.source === 'coupon' ? 'Cupom ' + esc(PL.coupon) + ' aplicado' : 'Desconto de indicação aplicado'}: preços já com desconto.</small></p>` : ''}
-    ${Object.keys(C.niveis).map(t => {
-      const N = C.niveis[t], pr = C.precos[t] || {};
-      return `<div class="item"><b>Até ${t} produtos</b><br><small class="mu">${N.limites.k} clientes · ${N.limites.f} funcionários · ${N.aparelhos} ${N.aparelhos === 1 ? 'aparelho' : 'aparelhos'} · nuvem e logotipo</small>
-      <div class="row" style="margin:8px 0 0">${Object.keys(C.periodos).map((p, i) => {
-        const it = qi(t, p), fin = it ? it.final : (pr[p] || 0), lst = it ? it.list : fin;
-        return `<button class="btn ${i ? 'pri' : ''}" style="flex:1" ${PL.busy ? 'disabled' : ''} onclick="planBuy(${t},'${p}')">${esc(C.periodos[p].rotulo)} ${fin < lst ? '<s>' + money(lst) + '</s> ' : ''}${money(fin)}</button>`;
-      }).join('')}</div></div>`;
-    }).join('')}</section>` : '';
+  const compra = planOfertas(E, C, on, qi, comDesc);
   const R = PL.ref, rg = R && R.rules;
   const indicar = on && R && R.code ? `<section class="card"><h2>Indique e ganhe</h2>
     <p class="mu" style="margin:0 0 8px"><small>Quando alguém que você indicou fizer a primeira compra, você ganha ${rg ? rg.bonus_dias : ''} dias de plano (liberados ${rg ? rg.espera_dias : ''} dias depois do pagamento) e a pessoa ganha ${rg ? rg.desconto_percent : ''}% de desconto.</small></p>
@@ -343,7 +399,9 @@ function viewPl() {
   } else {
     nuvem = `<section class="card"><h2>Nuvem</h2><p class="mu" style="margin:0"><small>Nos planos pagos, o app envia seus dados para a nuvem (backup e restauração ao trocar de celular). No plano grátis, os dados ficam só neste aparelho.</small></p></section>`;
   }
-  return head + conta + compra + indicar + nuvem;
+  const urg = E.status === 'trial' && E.days <= 3
+    ? `<div class="plb bad"><div><small><b>Seu teste termina ${E.days <= 0 ? 'hoje' : 'em ' + E.days + (E.days === 1 ? ' dia' : ' dias')}!</b> Assine agora para não perder o acesso.</small></div><button class="btn pri" onclick="planVerPlanos()">Ver planos</button></div>` : '';
+  return urg + head + conta + compra + indicar + nuvem;
 }
 
 /* ---------- início ---------- */

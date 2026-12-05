@@ -181,7 +181,7 @@ Pontos de segurança desse vínculo:
 5. Se o pagamento for **menor** que o pedido, nada é liberado.
 6. Pix e cartão podem chegar como "pendente" e virar "aprovado" depois. O plano só é liberado na aprovação.
 
-**Variáveis secretas** (ficam só no painel da Netlify, nunca no GitHub): `MP_ACCESS_TOKEN` (chave do Mercado Pago), `MP_WEBHOOK_SECRET` (chave da assinatura do webhook) e `JWT_SECRET` (assina o login).
+**Variáveis secretas** (ficam só no painel da Netlify, nunca no GitHub): `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`, `JWT_SECRET`, `BREVO_API_KEY` e `BREVO_SENDER_EMAIL` (remetente verificado no Brevo). Sem as duas do Brevo o app funciona, mas não envia e-mails.
 
 O passo a passo resumido para fazer tudo manualmente está em `INSTRUCOES-DEPLOY-E-MERCADO-PAGO.md`. O passo a passo detalhado de criar a aplicação no Mercado Pago, as credenciais de teste, as contas de teste (vendedor e comprador), o webhook e a ida para produção está no `README.md` da pasta do projeto.
 
@@ -219,7 +219,7 @@ Sobre o banco: pela documentação da Netlify lida durante o projeto, o custo do
 - **O código do app não dá para esconder.** O celular precisa baixá-lo para rodar. O build só minifica. Quem copiar leva o plano grátis; a nuvem e os planos pagos dependem do seu servidor.
 - O limite do plano grátis é verificado no aparelho e pode ser burlado por quem entende do assunto.
 - Os cabeçalhos de segurança permitem script embutido (`unsafe-inline`), porque o app usa `onclick` no HTML.
-- **Não há recuperação de senha por e-mail.** Para redefinir: rodar `node scripts/hash-senha.mjs "NovaSenha123"` e colar o resultado na coluna `pass_hash` da conta, tabela `accounts`, no editor da Netlify.
+- **Recuperação de senha por e-mail** via link (Brevo). Se o Brevo não estiver configurado, o dono pode redefinir manualmente: `node scripts/hash-senha.mjs "NovaSenha123"` e colar o resultado na coluna `pass_hash` da conta, tabela `accounts`, no editor da Netlify.
 - O teste grátis é por conta; alguém pode criar várias contas com e-mails diferentes.
 - Com **dois aparelhos**, o servidor recusa o envio feito a partir de uma versão antiga e pede para restaurar ou substituir.
 - O app guarda dados no navegador (cerca de 5 MB). Perder o celular antes de "Fechar o dia" perde o que não foi enviado.
@@ -230,7 +230,8 @@ Sobre o banco: pela documentação da Netlify lida durante o projeto, o custo do
 
 1. Subir para o GitHub privado e conectar na Netlify (plano Pro).
 2. Conferir se o deploy criou o banco e aplicou as quatro migrações.
-3. Testar uma compra completa com as **credenciais e contas de teste** do Mercado Pago.
+3. Configurar `BREVO_API_KEY` e `BREVO_SENDER_EMAIL` na Netlify e confirmar que o e-mail de confirmação de cadastro chega.
+4. Testar uma compra completa com as **credenciais e contas de teste** do Mercado Pago.
 4. Testar vencimento, reembolso, cupom e indicação.
 5. Trocar para as credenciais de **produção** e fazer uma compra real de valor baixo por Pix.
 6. Rodar o piloto de 2 semanas e medir o consumo de créditos.
