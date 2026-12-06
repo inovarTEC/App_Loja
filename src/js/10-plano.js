@@ -70,6 +70,12 @@ function planCount(k) {
 }
 // true = pode cadastrar mais um; false = bateu no limite (mostra aviso)
 function planGate(k, arg) {
+  // Sem conta: exige cadastro grátis antes de qualquer ação de escrita.
+  if (!PL.token) {
+    go('pl');
+    setTimeout(() => toast('Crie sua conta grátis para começar — seus dados ficam seguros e você recebe suporte por e-mail.'), 120);
+    return false;
+  }
   const E = planEff(), lim = E.limites[k];
   if (lim == null) return true;
   if (k === 'cred') {
@@ -370,8 +376,8 @@ function viewPl() {
   const conta = on
     ? `<section class="card"><h2>Conta</h2><p style="margin:0 0 8px">${esc(PL.email)}${PL.loja ? '<br><small class="mu">' + esc(PL.loja) + '</small>' : ''}</p>
       <div class="row"><button class="btn" style="flex:1" ${PL.busy ? 'disabled' : ''} onclick="planRefresh(false)">Atualizar plano</button><button class="btn del" style="flex:1" onclick="planLogout()">Sair</button></div></section>`
-    : `<section class="card"><h2>Entrar ou criar conta</h2>
-      <p class="mu" style="margin:0 0 8px"><small>A conta libera o teste grátis de ${C.testeDias} dias e a compra de planos. Sem conta, o app continua funcionando no plano grátis.</small></p>
+    : `<section class="card"><h2>Crie sua conta grátis</h2>
+      <p class="mu" style="margin:0 0 8px"><small>Cadastre-se para usar o app. É grátis, rápido e você recebe um e-mail de confirmação — assim seus dados ficam seguros e você pode recuperar o acesso se precisar.</small></p>
       <label>E-mail</label><input id="pl_e" type="email" autocomplete="username" inputmode="email">
       <label>Senha (mínimo 8 caracteres)</label><input id="pl_s" type="password" autocomplete="current-password">
       <label>Nome da loja (só para criar conta)</label><input id="pl_n" autocomplete="organization">
