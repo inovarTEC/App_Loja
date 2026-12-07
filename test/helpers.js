@@ -30,7 +30,7 @@ export function fakeRepo() {
     async findAccountByRefCode(code) { return st.accounts.find((a) => a.ref_code === code) || null; },
     async createAccount({ email, hash, store, trialEnd, referredBy = null }) {
       if (st.accounts.some((a) => a.email === email)) return null;
-      const a = { id: 'acc-' + (st.accounts.length + 1), email, pass_hash: hash, store_name: store, trial_end: new Date(trialEnd), referred_by: referredBy };
+      const a = { id: 'acc-' + (st.accounts.length + 1), email, pass_hash: hash, store_name: store, trial_end: new Date(trialEnd), referred_by: referredBy, email_confirmed: false };
       st.accounts.push(a); return a;
     },
     async createEmailToken(accountId, kind, token, expiresAt) { st.emailTokens.push({ id: 'tok-' + (st.emailTokens.length + 1), account_id: accountId, kind, token, used: false, expires_at: new Date(expiresAt) }); },

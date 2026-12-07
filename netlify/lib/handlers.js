@@ -10,6 +10,29 @@ import { normalizeCode, checkCoupon, applyDiscount } from './pricing.js';
 import { sendEmail, emailLayout, htmlPage, escHtml, addToBrevoList } from './email.js';
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
+
+// Domínios de e-mail temporário/descartável conhecidos
+const BLOCKED_DOMAINS = new Set([
+  'mailinator.com','guerrillamail.com','guerrillamail.net','guerrillamail.org','guerrillamail.de',
+  'sharklasers.com','guerrillamailblock.com','grr.la','guerrillamail.info','spam4.me',
+  'trashmail.com','trashmail.me','trashmail.net','trashmail.org','trashmail.at','trashmail.io',
+  'yopmail.com','yopmail.fr','cool.fr.nf','jetable.fr.nf','nospam.ze.tc','nomail.xl.cx',
+  'mega.zik.dj','speed.1s.fr','courriel.fr.nf','moncourrier.fr.nf','monemail.fr.nf',
+  'monmail.fr.nf','dispostable.com','spamgourmet.com','spamgourmet.net','spamgourmet.org',
+  'tempmail.com','tempmail.net','tempmail.org','temp-mail.org','temp-mail.io','temp-mail.ru',
+  'fakeinbox.com','mailnesia.com','mailnull.com','spamevader.com','throwam.com',
+  'throwam.net','maildrop.cc','discard.email','spamfree24.org','spamfree24.de',
+  'spamfree24.eu','spamfree24.info','spamfree24.net','spamfree24.org','spam.la',
+  'spamoff.de','wegwerfmail.de','wegwerfmail.net','wegwerfmail.org','10minutemail.com',
+  '10minutemail.net','10minutemail.org','10minutemail.de','10minutemail.co.uk',
+  'minutemail.com','minutemail.de','2prong.com','3d-painting.com','4warding.com',
+  'filzmail.com','anonaddy.com','spamgrap.com','nwldx.com','sogetthis.com',
+  'objectmail.com','odaymail.com','oneoffemail.com','onetimeemail.com','laste.ml',
+  'getairmail.com','gishpuppy.com','trbvm.com','spamherelots.com','my10minutemail.com',
+  'throwam.com','crazymailing.com','moakt.com','mailnew.com','nospamfor.us',
+  'emailondeck.com','throwam.net','spamevader.com','spam.su',
+]);
+
 const fail = (status, error, extra) => json(status, { error, ...extra });
 const wrap = (fn) => async (req, d) => {
   try { return await fn(req, d); }
@@ -25,12 +48,14 @@ async function planOf(repo, account, now) {
   return computeStatus({ ent, trialEnd: account.trial_end, now });
 }
 
+const NAO_CONFIRMADO = 'Confirme seu e-mail para acessar. Enviamos um link para sua caixa de entrada (veja também o spam).';
 async function auth(req, { repo, env, now }) {
   const body = verifyToken(bearer(req), env.JWT_SECRET, now());
   if (!body || !body.sub) throw Object.assign(new Error('Sessão inválida.'), { status: 401 });
   const account = await repo.findAccountById(body.sub);
   if (!account) throw Object.assign(new Error('Sessão inválida.'), { status: 401 });
   if (account.suspended) throw Object.assign(new Error(SUSPENSA), { status: 403, code: 'suspended' });
+  if (account.email_confirmed === false) throw Object.assign(new Error(NAO_CONFIRMADO), { status: 403, code: 'unconfirmed' });
   return account;
 }
 
@@ -53,6 +78,7 @@ export const register = wrap(async (req, d) => {
   const password = String(b.password || '');
   const store = String(b.store_name || '').trim().slice(0, 80);
   if (!EMAIL.test(email)) return fail(400, 'E-mail inválido.');
+  const _dom = email.split('@')[1]; if (BLOCKED_DOMAINS.has(_dom)) return fail(400, 'Use um e-mail permanente. E-mails temporários/descartáveis não são aceitos.');
   if (password.length < 8 || password.length > 128) return fail(400, 'A senha precisa ter de 8 a 128 caracteres.');
   const ip = clientIp(req);
   if ((await repo.countAttempts('register', { ip, minutes: 60 })) >= 10) return fail(429, 'Muitas contas criadas deste local. Tente mais tarde.');
@@ -68,8 +94,8 @@ export const register = wrap(async (req, d) => {
   if (!acc) return fail(409, 'Este e-mail já está cadastrado. Use "Entrar".');
   await sendConfirm(d, acc, t);                          // não bloqueia: falha no e-mail não impede o cadastro
   try { await (d.addToBrevoList || addToBrevoList)({ email: acc.email, nome: store }, env); } catch (e) {}
-  const token = signToken({ sub: acc.id }, env.JWT_SECRET, undefined, t);
-  return json(201, { token, email: acc.email, store_name: acc.store_name, plan: publicPlan(await planOf(repo, acc, t), t) });
+  // Sem token: o acesso só é liberado depois de confirmar o e-mail e entrar.
+  return json(201, { pending: true, email: acc.email, message: 'Conta criada! Abra o e-mail que enviamos para ' + acc.email + ', toque em "Confirmar e-mail" e depois entre no app.' });
 });
 
 export const login = wrap(async (req, d) => {
@@ -88,6 +114,14 @@ export const login = wrap(async (req, d) => {
   await repo.addAttempt('login', email, ip, ok);
   if (!ok) return fail(401, 'E-mail ou senha incorretos.');
   if (acc.suspended) return fail(403, SUSPENSA, { code: 'suspended' });
+  if (acc.email_confirmed === false) {
+    // Reenvia o link (no máximo 5 por hora por endereço) e não libera o acesso.
+    if ((await repo.countAttempts('confirm_resend', { ip, minutes: 60 })) < 5) {
+      await repo.addAttempt('confirm_resend', email, ip, true);
+      await sendConfirm(d, acc, now());
+    }
+    return fail(403, NAO_CONFIRMADO, { code: 'unconfirmed' });
+  }
   const t = now();
   const st = await planOf(repo, acc, t);
   const bloqueio = await checkDevice(repo, acc, st, String(b.device_id || ''));
@@ -151,7 +185,7 @@ export const confirmEmail = wrap(async (req, d) => {
   }
   await d.repo.confirmEmail(row.account_id);
   await d.repo.clearEmailTokens(row.account_id, 'confirm');
-  return htmlPage(200, 'E-mail confirmado!', '<p>Tudo certo. Volte ao app.</p>');
+  return htmlPage(200, 'E-mail confirmado!', '<p>Tudo certo. Volte ao app e toque em <b>Entrar</b> com seu e-mail e senha.</p>');
 });
 
 export const forgotPassword = wrap(async (req, d) => {

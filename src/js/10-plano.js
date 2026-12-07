@@ -151,7 +151,7 @@ async function planApi(path, opt) {
       throw Object.assign(new Error('Sua sessão expirou. Entre de novo.'), { code: 401 });
     }
     // Conta suspensa ou aparelho acima do limite: sai da conta (os dados do aparelho continuam e o app segue funcionando).
-    if (r.status === 403 && PL.token && !opt.anon && (j.code === 'suspended' || j.code === 'device_limit')) {
+    if (r.status === 403 && PL.token && !opt.anon && (j.code === 'suspended' || j.code === 'device_limit' || j.code === 'unconfirmed')) {
       planLogout(true); render();
       const m = j.error || 'Acesso bloqueado.';
       setTimeout(() => alert(m), 50);
@@ -177,11 +177,12 @@ async function planAuth(modo) {
     let ref = ''; try { ref = localStorage.getItem(PLR) || ''; } catch (e) {}
     const j = await planApi(modo, { anon: true, body: { email: email, password: senha, store_name: loja, ref: modo === 'register' ? ref : '', device_id: PL.dev } });
     if (modo === 'register') { try { localStorage.removeItem(PLR); } catch (e) {} }
+    if (j.pending) { $('pl_s').value = ''; PL.busy = false; render(); setTimeout(() => alert(j.message), 50); return; }
     PL.token = j.token; PL.email = j.email; PL.loja = j.store_name || ''; PL.plan = j.plan;
     PL.last = { at: 0, ver: 0 }; PL.refAt = Date.now(); planSave();
     toast(modo === 'register' ? 'Conta criada. Seu teste grátis começou.' : 'Você entrou');
     planRefresh(true);
-  } catch (e) { toast(e.message); }
+  } catch (e) { if (e.data && e.data.code === 'unconfirmed') setTimeout(() => alert(e.message), 50); else toast(e.message); }
   PL.busy = false; render();
 }
 function planLogout(silent) {
@@ -377,7 +378,7 @@ function viewPl() {
     ? `<section class="card"><h2>Conta</h2><p style="margin:0 0 8px">${esc(PL.email)}${PL.loja ? '<br><small class="mu">' + esc(PL.loja) + '</small>' : ''}</p>
       <div class="row"><button class="btn" style="flex:1" ${PL.busy ? 'disabled' : ''} onclick="planRefresh(false)">Atualizar plano</button><button class="btn del" style="flex:1" onclick="planLogout()">Sair</button></div></section>`
     : `<section class="card"><h2>Crie sua conta grátis</h2>
-      <p class="mu" style="margin:0 0 8px"><small>Cadastre-se e ganhe <b>${C.testeDias} dias grátis</b> com todos os recursos liberados. É rápido: só e-mail, senha e nome da loja. Você recebe um e-mail de confirmação e seus dados ficam seguros na nuvem.</small></p>
+      <p class="mu" style="margin:0 0 8px"><small>Cadastre-se e ganhe <b>${C.testeDias} dias grátis</b> com todos os recursos liberados. É rápido: só e-mail, senha e nome da loja. <b>Use um e-mail real:</b> o acesso só é liberado depois que você tocar no link de confirmação que enviamos.</small></p>
       <label>E-mail</label><input id="pl_e" type="email" autocomplete="username" inputmode="email">
       <label>Senha (mínimo 8 caracteres)</label><input id="pl_s" type="password" autocomplete="current-password">
       <label>Nome da loja (só para criar conta)</label><input id="pl_n" autocomplete="organization">

@@ -9,9 +9,14 @@ const env = { JWT_SECRET: SECRET, MP_ACCESS_TOKEN: 'TEST-token', MP_WEBHOOK_SECR
 const sent = [];
 const mkdeps = (repo, mp = {}) => ({ repo, mp, env, now: () => T0, sendEmail: async (m) => { sent.push(m); return true; } });
 const body = async (r) => r.json();
+const PW = 'SenhaForte123';
 async function novaConta(repo, email = 'a@b.com') {
   const r = await H.register(req('POST', '/api/register', { body: { email, password: 'SenhaForte123', store_name: 'Loja X' } }), mkdeps(repo));
-  return { r, j: await body(r) };
+  const pend = await body(r);
+  if (r.status !== 201) return { r, j: pend };
+  await repo.confirmEmail(repo.st.accounts.find((a) => a.email === email.toLowerCase()).id);
+  const l = await H.login(req('POST', '/api/login', { body: { email, password: PW } }), mkdeps(repo));
+  return { r, j: await body(l), pend };
 }
 const pagar = (repo, tier, periodo) => repo.st.ent[repo.st.accounts[0].id] = { tier, period: periodo, period_end: new Date(T0 + 100 * DAY) };
 
@@ -222,6 +227,7 @@ test('indicado ganha desconto na primeira compra; vale o maior entre cupom e ind
   repo.st.accounts[0].ref_code = 'ABCD2345';
   const r = await H.register(req('POST', '/api/register', { body: { email: 'novo@x.com', password: 'SenhaForte123', ref: 'abcd2345' } }), mkdeps(repo));
   assert.equal(r.status, 201);
+  repo.st.accounts[1].email_confirmed = true;
   assert.equal(repo.st.accounts[1].referred_by, 'acc-1');
   const j1 = await body(await cot(repo, '', bearer('acc-2')));
   assert.equal(item(j1, 500, 'semestral').percent, 10); assert.equal(item(j1, 500, 'semestral').source, 'referral');

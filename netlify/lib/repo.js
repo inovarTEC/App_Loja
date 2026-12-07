@@ -32,10 +32,10 @@ export function makeRepo(getPool) {
 
   return {
     async findAccountByEmail(email) {
-      return one('SELECT id, email, pass_hash, store_name, trial_end, referred_by, suspended FROM accounts WHERE email = $1', [email]);
+      return one('SELECT id, email, pass_hash, store_name, trial_end, referred_by, suspended, email_confirmed FROM accounts WHERE email = $1', [email]);
     },
     async findAccountById(id) {
-      return one('SELECT id, email, store_name, trial_end, referred_by, suspended FROM accounts WHERE id = $1', [id]);
+      return one('SELECT id, email, store_name, trial_end, referred_by, suspended, email_confirmed FROM accounts WHERE id = $1', [id]);
     },
     // ---- e-mail: confirmação e redefinição de senha ----
     async createEmailToken(accountId, kind, token, expiresAt) {
