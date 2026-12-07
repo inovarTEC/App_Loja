@@ -60,6 +60,7 @@ Guarde só na Netlify. Se trocar depois, todos os clientes precisarão entrar de
 | `BREVO_API_KEY` | chave da API do Brevo (etapa 6) |
 | `BREVO_SENDER_EMAIL` | e-mail de remetente verificado no Brevo |
 | `BREVO_SENDER_NAME` | (opcional) nome que aparece no e-mail, ex.: Estoque da Loja |
+| `BREVO_LIST_ID` | (opcional) número da lista no Brevo onde cada novo cadastro entra (Contacts > Lists > Create list) |
 
 3. Faça um novo deploy: **Deploys > Trigger deploy > Deploy site**. Sem esse deploy as variáveis não valem.
 
@@ -71,6 +72,7 @@ O app envia dois e-mails: **confirmação de cadastro** e **"Esqueci minha senha
 2. **Remetente:** menu **Senders, Domains & Dedicated IPs > Senders > Add a sender**. Informe nome e e-mail (ex.: seu Gmail ou um e-mail do seu domínio) e confirme pelo link que o Brevo envia. Sem remetente verificado o e-mail não sai.
 3. **Chave:** menu **SMTP & API > API Keys > Generate a new API key**. Copie a chave (começa com `xkeysib-`). Ela só aparece uma vez.
 4. Na Netlify, crie `BREVO_API_KEY` e `BREVO_SENDER_EMAIL` (e, se quiser, `BREVO_SENDER_NAME`) como na etapa 5.
+5. Para campanhas/cupons: no Brevo, Contacts > Lists > Create list; copie o número (ID) da lista e crie `BREVO_LIST_ID` na Netlify (secreta). Cada novo cadastro entra nessa lista.
 5. **Deploys > Trigger deploy > Deploy site**.
 6. Teste: crie uma conta nova e veja se chega o e-mail "Confirme seu e-mail". Depois, na tela de login, toque em **Esqueci minha senha** e confira o e-mail com o link (vale 1 hora).
 7. Se não chegar: olhe a caixa de spam; no Brevo, **Transactional > Logs**; na Netlify, **Logs > Functions > register** ou **forgot-password**.

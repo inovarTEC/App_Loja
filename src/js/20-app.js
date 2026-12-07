@@ -139,7 +139,11 @@ async function camPhoto(inp){
 function got(c){closeCam();skipC=c;skipT=Date.now();feedback();if(onCode)onCode(c)}
 
 /* ---------- navegação ---------- */
-function go(t){tab=t;sel=null;list=[];notfound=false;q='';edit=null;cf='';rc='';gx=null;gd='';kv='';kx=null;rcp='';lq='';lcs=null;ax='';aq='';jm=pg();dv=null;bkPw='';pq='';pm=pg();cq='';cm=pg();vf='';vd='';vm=pg();lg=null;scrollTo(0,0);render()}
+function go(t){
+  // Sem conta: só a aba 'pl' é acessível.
+  if(!PL.token&&t!=='pl'){tab='pl';render();setTimeout(()=>toast('Crie sua conta grátis para continuar — é rápido e gratuito!'),100);return;}
+  tab=t;sel=null;list=[];notfound=false;q='';edit=null;cf='';rc='';gx=null;gd='';kv='';kx=null;rcp='';lq='';lcs=null;ax='';aq='';jm=pg();dv=null;bkPw='';pq='';pm=pg();cq='';cm=pg();vf='';vd='';vm=pg();lg=null;scrollTo(0,0);render();
+}
 function render(){
   const g=GR.find(x=>x[2].includes(tab));
   $('nav').innerHTML=GR.map(x=>`<button class="${x===g?'on':''}" onclick="go('${x[2][0]}')"><b style="color:${x[3]}">${ico(x[0],28)}</b>${x[1]}</button>`).join('');

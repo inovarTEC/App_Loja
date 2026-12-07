@@ -7,7 +7,7 @@ import { cfg, DAY, planKey, parsePlanKey, precoDe, computeStatus, cloudAllowed, 
   canRestore, publicPlan, checkLimits } from './plans.js';
 import { verifySignature } from './mp.js';
 import { normalizeCode, checkCoupon, applyDiscount } from './pricing.js';
-import { sendEmail, emailLayout, htmlPage, escHtml } from './email.js';
+import { sendEmail, emailLayout, htmlPage, escHtml, addToBrevoList } from './email.js';
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 const fail = (status, error, extra) => json(status, { error, ...extra });
@@ -67,6 +67,7 @@ export const register = wrap(async (req, d) => {
   await repo.addAttempt('register', email, ip, !!acc);
   if (!acc) return fail(409, 'Este e-mail já está cadastrado. Use "Entrar".');
   await sendConfirm(d, acc, t);                          // não bloqueia: falha no e-mail não impede o cadastro
+  try { await (d.addToBrevoList || addToBrevoList)({ email: acc.email, nome: store }, env); } catch (e) {}
   const token = signToken({ sub: acc.id }, env.JWT_SECRET, undefined, t);
   return json(201, { token, email: acc.email, store_name: acc.store_name, plan: publicPlan(await planOf(repo, acc, t), t) });
 });

@@ -377,7 +377,7 @@ function viewPl() {
     ? `<section class="card"><h2>Conta</h2><p style="margin:0 0 8px">${esc(PL.email)}${PL.loja ? '<br><small class="mu">' + esc(PL.loja) + '</small>' : ''}</p>
       <div class="row"><button class="btn" style="flex:1" ${PL.busy ? 'disabled' : ''} onclick="planRefresh(false)">Atualizar plano</button><button class="btn del" style="flex:1" onclick="planLogout()">Sair</button></div></section>`
     : `<section class="card"><h2>Crie sua conta grátis</h2>
-      <p class="mu" style="margin:0 0 8px"><small>Cadastre-se para usar o app. É grátis, rápido e você recebe um e-mail de confirmação — assim seus dados ficam seguros e você pode recuperar o acesso se precisar.</small></p>
+      <p class="mu" style="margin:0 0 8px"><small>Cadastre-se e ganhe <b>${C.testeDias} dias grátis</b> com todos os recursos liberados. É rápido: só e-mail, senha e nome da loja. Você recebe um e-mail de confirmação e seus dados ficam seguros na nuvem.</small></p>
       <label>E-mail</label><input id="pl_e" type="email" autocomplete="username" inputmode="email">
       <label>Senha (mínimo 8 caracteres)</label><input id="pl_s" type="password" autocomplete="current-password">
       <label>Nome da loja (só para criar conta)</label><input id="pl_n" autocomplete="organization">
@@ -426,6 +426,11 @@ function planInit() {
     if (!PL.token) setTimeout(() => { tab = 'pl'; render(); toast('Crie sua conta para ganhar desconto na primeira compra'); }, 300);
   }
   if (pg) { history.replaceState(null, '', location.pathname); tab = 'pl'; planPos(pg); }
+  else if (!PL.token) {
+    // Primeira visita: exibe a tela de boas-vindas com cadastro obrigatório.
+    tab = 'pl';
+    setTimeout(() => toast('Crie sua conta grátis e ganhe ' + PLANOS_CFG.testeDias + ' dias de teste com tudo liberado!'), 400);
+  }
   else if (PL.token && Date.now() - PL.refAt > PLCHK) planRefresh(true).then(planAuto);
   else planAuto();
   document.addEventListener('visibilitychange', () => {

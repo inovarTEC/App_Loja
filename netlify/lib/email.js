@@ -34,3 +34,17 @@ export function htmlPage(status, titulo, corpo) {
   return new Response(page, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
     'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" } });
 }
+
+// Adiciona um contato à lista do Brevo (BREVO_LIST_ID). Silencioso em caso de falha.
+export async function addToBrevoList({ email, nome }, env = process.env, fetchImpl = fetch) {
+  const key = env.BREVO_API_KEY, listId = Number(env.BREVO_LIST_ID);
+  if (!key || !listId) return false;
+  try {
+    const r = await fetchImpl('https://api.brevo.com/v3/contacts', {
+      method: 'POST',
+      headers: { 'api-key': key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, attributes: { FIRSTNAME: nome || '' }, listIds: [listId], updateEnabled: true }),
+    });
+    return r.status === 201 || r.status === 204;
+  } catch (e) { console.warn('Brevo addToList falhou:', e.message); return false; }
+}
